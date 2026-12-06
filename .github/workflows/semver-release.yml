@@ -7,6 +7,13 @@ on:
         description: Print the computed version without tagging or releasing
         type: boolean
         default: false
+      prerelease:
+        description: >-
+          Create a release candidate (vX.Y.Z-rcN, a GitHub pre-release) for the version the
+          commits since the last stable release call for. N counts up per version, and the
+          floating vMAJOR tag is not moved
+        type: boolean
+        default: false
       move-major-tag:
         description: Move the floating vMAJOR tag to the new release
         type: boolean
@@ -52,6 +59,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           DRY_RUN: ${{ inputs.dry-run }}
+          PRERELEASE: ${{ inputs.prerelease }}
           MOVE_MAJOR_TAG: ${{ inputs.move-major-tag }}
           CREATE_RELEASE: ${{ inputs.create-release }}
         run: |
@@ -87,6 +95,13 @@ jobs:
             patch) patch=$((patch + 1)) ;;
           esac
           tag="v$major.$minor.$patch"
+          release_flags=(--generate-notes)
+          if [[ "$PRERELEASE" == true ]]; then
+            rc=$(git tag --list "$tag-rc*" | sed -E "s/^$tag-rc//" | grep -E '^[0-9]+$' | sort -n | tail -n1 || true)
+            tag="$tag-rc$(( ${rc:-0} + 1 ))"
+            release_flags+=(--prerelease)
+            MOVE_MAJOR_TAG=false
+          fi
           echo "$last -> $tag ($bump)"
 
           if [[ "$DRY_RUN" == true ]]; then
@@ -95,7 +110,7 @@ jobs:
           fi
 
           if [[ "$CREATE_RELEASE" == true ]]; then
-            gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --generate-notes
+            gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" "${release_flags[@]}"
           else
             git tag "$tag" "$GITHUB_SHA"
             git push origin "refs/tags/$tag"
